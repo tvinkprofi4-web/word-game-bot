@@ -1,5 +1,5 @@
 -- ================================================================
---  «Игра в Слова» [Roblox] — Universal Auto-Typer v35 (PC + Mobile)
+--  «Игра в Слова» [Roblox] — Universal Auto-Typer v35.1 (PC + Mobile)
 --  Whitelist + Blacklist | Память ходов | Идеальный подбор | 128k
 -- ================================================================
 
@@ -415,7 +415,7 @@ else
     actionBtn.Size = UDim2.new(1, -124, 1, -8)
     actionBtn.Position = UDim2.new(0, 120, 0, 4)
     actionBtn.BackgroundColor3 = Color3.fromRGB(25, 30, 40)
-    actionBtn.Text = "WordBot v35: ГОТОВ [Клик или Q / F2]"
+    actionBtn.Text = "WordBot v35.1: ГОТОВ [Клик или Q / F2]"
     actionBtn.TextSize = 13
     abCorner.CornerRadius = UDim.new(0, 8)
 end
@@ -640,11 +640,26 @@ local function isMyTurn()
     for _, obj in ipairs(wgui:GetDescendants()) do
         if (obj:IsA("TextButton") or obj:IsA("TextLabel")) and obj.Visible then
             local t = obj.Text or ""
-            if (t == "Ввод" or t == "Стереть") and isActuallyVisible(obj) then
+            if (t == "Ввод" or t == "Стереть" or t:find("+15", 1, true)) and isActuallyVisible(obj) then
                 return true
             end
         end
     end
+
+    -- Запасной поиск "+15", если кнопка буста лежит в отдельном ScreenGui
+    for _, gui in ipairs(PlayerGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Enabled and gui ~= wgui and gui ~= sg then
+            for _, obj in ipairs(gui:GetDescendants()) do
+                if (obj:IsA("TextButton") or obj:IsA("TextLabel")) and obj.Visible then
+                    local t = obj.Text or ""
+                    if t:find("+15", 1, true) and isActuallyVisible(obj) then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+
     return false
 end
 
@@ -1242,4 +1257,4 @@ addConn(UIS.InputBegan:Connect(function(input)
     end
 end))
 
-print("[WordGameBot v35] Запущен! Режим: " .. (isMobile and "ТЕЛЕФОН" or "ПК"))
+print("[WordGameBot v35.1] Запущен! Режим: " .. (isMobile and "ТЕЛЕФОН" or "ПК"))
