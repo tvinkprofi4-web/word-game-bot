@@ -1,6 +1,6 @@
 -- ================================================================
---  «Игра в Слова» [Roblox] — Universal Auto-Typer v36 (PC + Mobile)
---  Auto-Farm (Авто-стул + Анти-АФК) | Умный словарь | Whitelist/Blacklist
+--  «Игра в Слова» [Roblox] — Universal Auto-Typer v36.2 (PC + Mobile)
+--  Auto-Farm 1v1 + Авто-выбор буквы + Анти-АФК | Умный словарь | WL/BL
 -- ================================================================
 
 -- ── 1. ЗАЩИТА ОТ ДВОЙНОГО ЗАПУСКА ──
@@ -39,6 +39,7 @@ local Players         = game:GetService("Players")
 local UIS             = game:GetService("UserInputService")
 local TextChatService = game:GetService("TextChatService")
 local VirtualUser     = game:GetService("VirtualUser")
+local VIM             = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
 local LP              = Players.LocalPlayer
 local PlayerGui       = LP:WaitForChild("PlayerGui")
 local Camera          = workspace.CurrentCamera
@@ -73,6 +74,11 @@ local CYR_LOW = {
     ["З"]="з",["И"]="и",["Й"]="й",["К"]="к",["Л"]="л",["М"]="м",["Н"]="н",["О"]="о",
     ["П"]="п",["Р"]="р",["С"]="с",["Т"]="т",["У"]="у",["Ф"]="ф",["Х"]="х",["Ц"]="ц",
     ["Ч"]="ч",["Ш"]="ш",["Щ"]="щ",["Ъ"]="ъ",["Ы"]="ы",["Ь"]="ь",["Э"]="э",["Ю"]="ю",["Я"]="я"
+}
+
+local HARD_PICK_LETTERS = {
+    ["Щ"]=true, ["Й"]=true, ["Ц"]=true, ["Э"]=true, ["Ю"]=true,
+    ["Ё"]=true, ["Ф"]=true, ["Х"]=true, ["Я"]=true, ["Ч"]=true, ["Ш"]=true
 }
 
 local function utf8chars(s)
@@ -138,7 +144,6 @@ local DICT_SEEN = {}
 local WORD_PRIO = {}
 local totalDictWords = 0
 
--- Окончания, характерные для глаголов/прилагательных/падежей в 100k-базе (понижаем им приоритет)
 local NON_NOUN_ENDINGS = {
     "ТЬСЯ", "ТСЯ", "АТЬ", "ЕТЬ", "ИТЬ", "ЫТЬ", "УТЬ",
     "ОГО", "ЕГО", "ОМУ", "ЕМУ", "АМИ", "ЯМИ", "ЫМИ", "ИМИ",
@@ -163,7 +168,6 @@ local function addWordToDict(word, prio)
     local len = cyrLen(word)
     if len < 3 or len > 24 then return false end
 
-    -- Для сырой 100k-базы понижаем приоритет вероятных не-существительных
     if prio == 3 and isLikelyNonNoun(word) then
         prio = 4
     end
@@ -231,7 +235,6 @@ end
 loadListFile(BLACKLIST_FILE, BLACKLIST, false)
 loadListFile(WHITELIST_FILE, WHITELIST, true)
 
--- Базовые + редкие префиксы (АБ, АП, АЭ, ПЭ и т.д.)
 local RAW = {
     ["Ё"]="ЁМКОСТЬ,ЁЖИК,ЁЛКА,ЁРШ,ЁЛОЧКА,ЁРШИК",
     ["А"]="АББРЕВИАТУРА,АБЗАЦ,АБИТУРИЕНТ,АБОНЕМЕНТ,АБОРИГЕН,АБРИКОС,АБСОЛЮТ,АБСТРАКЦИЯ,АБСУРД,АВТОМОБИЛЬ,АВТОБУС,АВТОРИТЕТ,АВТОМАТИКА,АВТОСТРАДА,АВАНГАРД,АВИАНОСЕЦ,АВИАЦИЯ,АПЕЛЬСИН,АПЕЛЛЯЦИЯ,АПЛОДИСМЕНТЫ,АПОКАЛИПСИС,АПОГЕЙ,АПОСТРОФ,АППАРАТ,АППАРАТУРА,АППЕТИТ,АППЛИКАЦИЯ,АПРЕЛЬ,АПТЕКА,АПТЕКАРЬ,АПТЕЧКА,АККУМУЛЯТОР,АКАДЕМИЯ,АКВАРИУМ,АККОРДЕОН,АКРОБАТ,АКТИВИСТ,АРИСТОКРАТ,АРХИТЕКТУРА,АРГУМЕНТ,АРТИЛЛЕРИСТ,АРХИВАТОР,АРХЕОЛОГ,АРБУЗ,АСТЕРОИД,АСТРОНАВТ,АСТРОНОМИЯ,АСПИРИН,АСФАЛЬТ,АДМИРАЛ,АДРЕСАТ,АДВОКАТ,АЛЬБАТРОС,АЛЬБОМ,АЛЮМИНИЙ,АНАНАС,АНАЛИЗАТОР,АНТЕННА,АНСАМБЛЬ,АТТРАКЦИОН,АТЛЕТИКА,АТМОСФЕРА,АУДИТОРИЯ,АЭРОБИКА,АЭРОВОКЗАЛ,АЭРОДРОМ,АЭРОЗОЛЬ,АЭРОКЛУБ,АЭРОНАВТИКА,АЭРОПЛАН,АЭРОПОРТ,АЭРОСАНИ,АЭРОСТАТ,АЭРОСЪЁМКА,АЭРОФЛОТ,АМФИТЕАТР,АГЕНТСТВО,АГРОНОМ,АДАПТЕР,АЛГОРИТМ,АЛФАВИТ,АМАЗОНКА,АМЕРИКАНЕЦ,АМФИБИЯ,АНЕКДОТ,АНОМАЛИЯ,АНТИЛОПА,АРСЕНАЛ,АРТИСТ,АССОРТИМЕНТ,АТАМАН,АТЛАНТИДА,АУКЦИОН,АФРИКА,АФИША,АФОРИЗМ",
@@ -318,6 +321,7 @@ local lastAttemptTime = 0
 local lastFinishTime = 0
 local lastTypeTime = 0
 local lastStandTime = 0
+local lastLetterPickTime = 0
 
 -- ── 3. ИНТЕРФЕЙС ──
 pcall(function()
@@ -455,7 +459,7 @@ else
     actionBtn.Size = UDim2.new(1, -124, 1, -8)
     actionBtn.Position = UDim2.new(0, 120, 0, 4)
     actionBtn.BackgroundColor3 = Color3.fromRGB(25, 30, 40)
-    actionBtn.Text = "WordBot v36: ГОТОВ [Клик или Q / F2]"
+    actionBtn.Text = "WordBot v36.2: ГОТОВ [Клик или Q / F2]"
     actionBtn.TextSize = 13
     abCorner.CornerRadius = UDim.new(0, 8)
 end
@@ -538,7 +542,7 @@ local function updateProfaneVisual()
 end
 updateProfaneVisual()
 
--- Вкладка АВТО-ФАРМ (АВТО-СТУЛ)
+-- Вкладка АВТО-ФАРМ (АВТО-СТУЛ 1v1)
 local farmTab = Instance.new("TextButton")
 farmTab.Name = "FarmModeTab"
 farmTab.Font = Enum.Font.GothamBold
@@ -567,12 +571,12 @@ local function updateFarmVisual()
         farmTab.BackgroundColor3 = Color3.fromRGB(20, 50, 65)
         farmTab.TextColor3 = Color3.fromRGB(90, 220, 255)
         ftStroke.Color = Color3.fromRGB(80, 210, 255)
-        farmTab.Text = "🪑 Фарм: ON"
+        farmTab.Text = "🪑 Фарм 1v1: ON"
     else
         farmTab.BackgroundColor3 = Color3.fromRGB(24, 28, 38)
         farmTab.TextColor3 = Color3.fromRGB(185, 195, 215)
         ftStroke.Color = Color3.fromRGB(90, 100, 120)
-        farmTab.Text = "🪑 Фарм: OFF"
+        farmTab.Text = "🪑 Фарм 1v1: OFF"
     end
 end
 updateFarmVisual()
@@ -687,7 +691,7 @@ task.spawn(function()
     end
 end)
 
--- ── 4. ПОИСК ПОЛЯ ВВОДА, ОЧЕРЕДИ И ЧТЕНИЕ ПЛИТОК ──
+-- ── 4. ПОИСК ПОЛЯ ВВОДА, ОЧЕРЕДИ, ПЛИТОК И АВТО-ВЫБОРА БУКВЫ ──
 local function getTypingBox()
     local wgui = PlayerGui:FindFirstChild("WordGameUI")
     if not wgui then return nil end
@@ -725,7 +729,6 @@ local function isMyTurn()
         end
     end
 
-    -- Запасной поиск "+15", если кнопка буста лежит в отдельном ScreenGui
     for _, gui in ipairs(PlayerGui:GetChildren()) do
         if gui:IsA("ScreenGui") and gui.Enabled and gui ~= wgui and gui ~= sg then
             for _, obj in ipairs(gui:GetDescendants()) do
@@ -740,6 +743,70 @@ local function isMyTurn()
     end
 
     return false
+end
+
+local function clickGuiButton(btn)
+    if not btn then return end
+    local fired = false
+    pcall(function()
+        if typeof(firesignal) == "function" then
+            firesignal(btn.MouseButton1Click)
+            firesignal(btn.Activated)
+            fired = true
+        end
+    end)
+    if not fired and VIM then
+        pcall(function()
+            local pos = btn.AbsolutePosition + (btn.AbsoluteSize / 2)
+            local inset = game:GetService("GuiService"):GetGuiInset()
+            local x, y = pos.X, pos.Y + inset.Y
+            VIM:SendMouseButtonEvent(x, y, 0, true, game, 0)
+            task.wait(0.03)
+            VIM:SendMouseButtonEvent(x, y, 0, false, game, 0)
+        end)
+    end
+end
+
+local function tryAutoPickLetter()
+    if tick() - lastLetterPickTime < 1.2 then return false end
+    if not isSitting() then return false end
+    local wgui = PlayerGui:FindFirstChild("WordGameUI")
+    if not wgui or not wgui.Enabled then return false end
+
+    -- Не путаем с экранной клавиатурой ввода (если видны "Ввод"/"Стереть")
+    local hasKeyboard = false
+    local letterBtns = {}
+    local hardBtns = {}
+
+    for _, obj in ipairs(wgui:GetDescendants()) do
+        if obj:IsA("TextButton") and obj.Visible and isActuallyVisible(obj) then
+            local txt = (obj.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if txt == "Ввод" or txt == "Стереть" then
+                hasKeyboard = true
+                break
+            end
+            local up = toUpperCyr(txt)
+            if up and #up == 2 then
+                table.insert(letterBtns, { btn = obj, ch = up })
+                if HARD_PICK_LETTERS[up] then
+                    table.insert(hardBtns, { btn = obj, ch = up })
+                end
+            end
+        end
+    end
+
+    if hasKeyboard or #letterBtns < 2 then
+        return false
+    end
+
+    -- На экране выбора буквы выбираем сложную (если включён Сложный режим) или случайную
+    local pool = (hardMode and #hardBtns > 0) and hardBtns or letterBtns
+    local pick = pool[math.random(1, #pool)]
+    lastLetterPickTime = tick()
+    showStatus("Авто-выбор буквы: " .. pick.ch)
+    task.wait(0.25 + math.random() * 0.25)
+    clickGuiButton(pick.btn)
+    return true
 end
 
 local function readTileData()
@@ -833,52 +900,79 @@ local function getTileColor(tileObj)
     return tileObj.TextColor3
 end
 
--- ── 5. АВТО-ПОСАДКА НА СТУЛ (АВТО-ФАРМ) ──
+-- ── 5. АВТО-ПОСАДКА НА СТУЛ (ТОЛЬКО 2-МЕСТНЫЕ СТОЛЫ 1v1) ──
 local function findBestFreeSeat()
     local char = LP.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return nil end
 
-    local seats = {}
-    local occupiedPositions = {}
-
+    local allSeats = {}
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj:IsA("Seat") and not obj.Disabled then
-            if obj.Occupant ~= nil then
-                table.insert(occupiedPositions, obj.Position)
-            else
-                table.insert(seats, obj)
-            end
+            table.insert(allSeats, obj)
         end
     end
+    if #allSeats == 0 then return nil end
 
-    if #seats == 0 then return nil end
-
-    -- Приоритет: свободный стул рядом с уже сидящим игроком (быстрый старт катки)
-    local bestWithOpp = nil
-    local bestWithOppDist = math.huge
-    local bestAny = nil
-    local bestAnyDist = math.huge
-
-    for _, seat in ipairs(seats) do
-        local dMe = (seat.Position - hrp.Position).Magnitude
-        if dMe < bestAnyDist then
-            bestAnyDist = dMe
-            bestAny = seat
-        end
-
-        for _, oppPos in ipairs(occupiedPositions) do
-            if (seat.Position - oppPos).Magnitude <= 14 then
-                if dMe < bestWithOppDist then
-                    bestWithOppDist = dMe
-                    bestWithOpp = seat
+    -- Группируем стулья по столам (радиус 15 стадов)
+    local visited = {}
+    local tables = {}
+    for i, seat in ipairs(allSeats) do
+        if not visited[i] then
+            local cluster = {}
+            local queue = { i }
+            visited[i] = true
+            local head = 1
+            while head <= #queue do
+                local currIdx = queue[head]
+                head = head + 1
+                local currSeat = allSeats[currIdx]
+                table.insert(cluster, currSeat)
+                for j, other in ipairs(allSeats) do
+                    if not visited[j] and (currSeat.Position - other.Position).Magnitude <= 15 then
+                        visited[j] = true
+                        table.insert(queue, j)
+                    end
                 end
-                break
+            end
+            table.insert(tables, cluster)
+        end
+    end
+
+    -- Ищем ТОЛЬКО столы ровно на 2 места
+    local bestWithOpp, bestWithOppDist = nil, math.huge
+    local bestEmpty, bestEmptyDist = nil, math.huge
+
+    for _, cluster in ipairs(tables) do
+        if #cluster == 2 then
+            local freeSeat = nil
+            local hasOccupant = false
+            for _, s in ipairs(cluster) do
+                if s.Occupant ~= nil then
+                    hasOccupant = true
+                else
+                    freeSeat = s
+                end
+            end
+
+            if freeSeat then
+                local d = (freeSeat.Position - hrp.Position).Magnitude
+                if hasOccupant then
+                    if d < bestWithOppDist then
+                        bestWithOppDist = d
+                        bestWithOpp = freeSeat
+                    end
+                else
+                    if d < bestEmptyDist then
+                        bestEmptyDist = d
+                        bestEmpty = freeSeat
+                    end
+                end
             end
         end
     end
 
-    return bestWithOpp or bestAny
+    return bestWithOpp or bestEmpty
 end
 
 local function trySitOnSeat(seat)
@@ -893,7 +987,6 @@ local function trySitOnSeat(seat)
         hrp.AssemblyLinearVelocity = Vector3.zero
     end)
 
-    -- Если у стула есть ProximityPrompt — активируем его
     pcall(function()
         if typeof(fireproximityprompt) == "function" then
             local pp = seat:FindFirstChildOfClass("ProximityPrompt")
@@ -914,11 +1007,11 @@ task.spawn(function()
             if tick() - lastStandTime >= 2.5 then
                 local seat = findBestFreeSeat()
                 if seat then
-                    showStatus("Фарм: сажусь на стул...")
+                    showStatus("Фарм: сажусь за стол 1v1...")
                     trySitOnSeat(seat)
                     task.wait(1.5)
                     if isSitting() then
-                        showStatus("Фарм: жду соперника 🪑")
+                        showStatus("Фарм 1v1: жду соперника 🪑")
                     end
                 end
             end
@@ -1058,7 +1151,6 @@ task.spawn(function()
                         oppLongWord = nil
                     end
                 elseif oppLongWord then
-                    -- Ход перешёл к нам -> последнее слово соперника было принято!
                     history[oppLongWord] = true
                     addToWhitelist(oppLongWord)
                     oppLongWord = nil
@@ -1081,7 +1173,7 @@ task.spawn(function()
     end
 end)
 
--- ── 7. ИДЕАЛЬНЫЙ ПОДБОР СЛОВА (без повторов, с приоритетом чистых существительных) ──
+-- ── 7. ИДЕАЛЬНЫЙ ПОДБОР СЛОВА ──
 local function pickWord(prefix, isRetry)
     local firstLetter = prefix:sub(1, 2)
     local pool = DICT[firstLetter]
@@ -1126,7 +1218,6 @@ local function pickWord(prefix, isRetry)
     end
 
     if hardMode then
-        -- Сложный: проверенные/существительные (prio <= 2) по убыванию длины, затем 100k
         table.sort(candidates, function(a, b)
             local pa, pb = WORD_PRIO[a] or 2, WORD_PRIO[b] or 2
             local ca, cb = (pa <= 2) and 1 or (pa == 3 and 2 or 3), (pb <= 2) and 1 or (pb == 3 and 2 or 3)
@@ -1135,14 +1226,12 @@ local function pickWord(prefix, isRetry)
             return pa < pb
         end)
     elseif isRetry then
-        -- При повторе: максимально надёжные (Whitelist -> RAW -> Существительные -> чистые 100k -> прочие)
         table.sort(candidates, function(a, b)
             local pa, pb = WORD_PRIO[a] or 2, WORD_PRIO[b] or 2
             if pa ~= pb then return pa < pb end
             return #a > #b
         end)
     else
-        -- Обычный: сначала Whitelist и чистые существительные средней длины (5-9 букв)
         table.sort(candidates, function(a, b)
             local pa, pb = WORD_PRIO[a] or 2, WORD_PRIO[b] or 2
             if pa ~= pb then return pa < pb end
@@ -1355,10 +1444,17 @@ local function doAutoAnswer()
     end
 end
 
--- ── 9. ФОНОВЫЙ АВТО-ХОД ──
+-- ── 9. ФОНОВЫЙ АВТО-ХОД + АВТО-ВЫБОР БУКВЫ ──
 task.spawn(function()
     while _G.WordBotToken == myToken do
         task.wait(0.20)
+        if (autoMode or farmMode) and not _G.WordBotGlobalTyping and isSitting() then
+            -- Сначала проверяем, не вылез ли экран выбора буквы
+            if not isMyTurn() and tryAutoPickLetter() then
+                continue
+            end
+        end
+
         if autoMode and not _G.WordBotGlobalTyping and isMyTurn() then
             if submitState == "CHECKING" then
                 continue
@@ -1431,7 +1527,7 @@ attachTap(farmTab, function()
         updateAutoVisual()
     end
     updateFarmVisual()
-    showStatus(farmMode and "АВТО-ФАРМ: ВКЛЮЧЁН 🪑" or "Авто-фарм выключен")
+    showStatus(farmMode and "АВТО-ФАРМ 1v1: ВКЛЮЧЁН 🪑" or "Авто-фарм выключен")
 end)
 
 -- ── 11. ХОТКЕИ (только ПК) ──
@@ -1446,4 +1542,4 @@ addConn(UIS.InputBegan:Connect(function(input)
     end
 end))
 
-print("[WordGameBot v36] Запущен! Режим: " .. (isMobile and "ТЕЛЕФОН" or "ПК"))
+print("[WordGameBot v36.2] Запущен! Режим: " .. (isMobile and "ТЕЛЕФОН" or "ПК"))
