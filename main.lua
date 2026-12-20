@@ -1,6 +1,6 @@
 -- ================================================================
---  «Игра в Слова» [Roblox] — Universal Auto-Typer v35.1 (PC + Mobile)
---  Whitelist + Blacklist | Память ходов | Идеальный подбор | 128k
+--  «Игра в Слова» [Roblox] — Universal Auto-Typer v36 (PC + Mobile)
+--  Auto-Farm (Авто-стул + Анти-АФК) | Умный словарь | Whitelist/Blacklist
 -- ================================================================
 
 -- ── 1. ЗАЩИТА ОТ ДВОЙНОГО ЗАПУСКА ──
@@ -21,6 +21,7 @@ local myToken = _G.WordBotToken
 _G.WordBotGlobalTyping = false
 
 local autoMode = false
+local farmMode = false
 local hardMode = false
 local profaneMode = false
 local PROFANE_WORDS = {}
@@ -37,11 +38,23 @@ end
 local Players         = game:GetService("Players")
 local UIS             = game:GetService("UserInputService")
 local TextChatService = game:GetService("TextChatService")
+local VirtualUser     = game:GetService("VirtualUser")
 local LP              = Players.LocalPlayer
 local PlayerGui       = LP:WaitForChild("PlayerGui")
 local Camera          = workspace.CurrentCamera
 
 local isMobile = UIS.TouchEnabled and (not UIS.KeyboardEnabled or Camera.ViewportSize.X <= 950)
+
+-- Анти-АФК для авто-фарма
+addConn(LP.Idled:Connect(function()
+    if _G.WordBotToken ~= myToken then return end
+    if farmMode or autoMode then
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end)
+    end
+end))
 
 -- Таблицы кириллицы (UTF-8)
 local CYR_UP = {
@@ -119,23 +132,49 @@ local function restoreMobileControls()
     end)
 end
 
--- ── 2. СЛОВАРЬ + WHITELIST / BLACKLIST ──
+-- ── 2. СЛОВАРЬ + УМНАЯ ФИЛЬТРАЦИЯ + WHITELIST / BLACKLIST ──
 local DICT = {}
 local DICT_SEEN = {}
 local WORD_PRIO = {}
 local totalDictWords = 0
 
+-- Окончания, характерные для глаголов/прилагательных/падежей в 100k-базе (понижаем им приоритет)
+local NON_NOUN_ENDINGS = {
+    "ТЬСЯ", "ТСЯ", "АТЬ", "ЕТЬ", "ИТЬ", "ЫТЬ", "УТЬ",
+    "ОГО", "ЕГО", "ОМУ", "ЕМУ", "АМИ", "ЯМИ", "ЫМИ", "ИМИ",
+    "ЫЙ", "ИЙ", "ОЙ", "АЯ", "ЯЯ", "ОЕ", "ЕЕ", "ЫЕ", "ИЕ",
+    "АХ", "ЯХ", "ОВ", "ЕВ"
+}
+
+local function isLikelyNonNoun(word)
+    local len = cyrLen(word)
+    if len < 4 then return true end
+    for _, suf in ipairs(NON_NOUN_ENDINGS) do
+        if #word > #suf and word:sub(-#suf) == suf then
+            return true
+        end
+    end
+    return false
+end
+
 local function addWordToDict(word, prio)
     if not word then return false end
     prio = prio or 2
+    local len = cyrLen(word)
+    if len < 3 or len > 24 then return false end
+
+    -- Для сырой 100k-базы понижаем приоритет вероятных не-существительных
+    if prio == 3 and isLikelyNonNoun(word) then
+        prio = 4
+    end
+
     if DICT_SEEN[word] then
-        if prio < (WORD_PRIO[word] or 3) then
+        if prio < (WORD_PRIO[word] or 4) then
             WORD_PRIO[word] = prio
         end
         return false
     end
-    local len = cyrLen(word)
-    if len < 3 or len > 24 then return false end
+
     local first = word:sub(1, 2)
     if not DICT[first] then DICT[first] = {} end
     DICT_SEEN[word] = true
@@ -278,6 +317,7 @@ local lastPrefix = nil
 local lastAttemptTime = 0
 local lastFinishTime = 0
 local lastTypeTime = 0
+local lastStandTime = 0
 
 -- ── 3. ИНТЕРФЕЙС ──
 pcall(function()
@@ -415,7 +455,7 @@ else
     actionBtn.Size = UDim2.new(1, -124, 1, -8)
     actionBtn.Position = UDim2.new(0, 120, 0, 4)
     actionBtn.BackgroundColor3 = Color3.fromRGB(25, 30, 40)
-    actionBtn.Text = "WordBot v35.1: ГОТОВ [Клик или Q / F2]"
+    actionBtn.Text = "WordBot v36: ГОТОВ [Клик или Q / F2]"
     actionBtn.TextSize = 13
     abCorner.CornerRadius = UDim.new(0, 8)
 end
@@ -497,6 +537,45 @@ local function updateProfaneVisual()
     end
 end
 updateProfaneVisual()
+
+-- Вкладка АВТО-ФАРМ (АВТО-СТУЛ)
+local farmTab = Instance.new("TextButton")
+farmTab.Name = "FarmModeTab"
+farmTab.Font = Enum.Font.GothamBold
+farmTab.Active = true
+farmTab.BorderSizePixel = 0
+farmTab.Parent = sg
+local ftCorner = Instance.new("UICorner", farmTab)
+ftCorner.CornerRadius = UDim.new(0, 10)
+local ftStroke = Instance.new("UIStroke", farmTab)
+ftStroke.Thickness = 1.5
+
+if isMobile then
+    farmTab.Size = UDim2.new(0, 108, 0, 34)
+    farmTab.Position = UDim2.new(1, -116, 0, 154)
+    farmTab.BackgroundTransparency = 0.45
+    farmTab.TextSize = 12
+else
+    farmTab.Size = UDim2.new(0, 126, 0, 34)
+    farmTab.Position = UDim2.new(1, -146, 0, 54)
+    farmTab.BackgroundTransparency = 0.15
+    farmTab.TextSize = 12
+end
+
+local function updateFarmVisual()
+    if farmMode then
+        farmTab.BackgroundColor3 = Color3.fromRGB(20, 50, 65)
+        farmTab.TextColor3 = Color3.fromRGB(90, 220, 255)
+        ftStroke.Color = Color3.fromRGB(80, 210, 255)
+        farmTab.Text = "🪑 Фарм: ON"
+    else
+        farmTab.BackgroundColor3 = Color3.fromRGB(24, 28, 38)
+        farmTab.TextColor3 = Color3.fromRGB(185, 195, 215)
+        ftStroke.Color = Color3.fromRGB(90, 100, 120)
+        farmTab.Text = "🪑 Фарм: OFF"
+    end
+end
+updateFarmVisual()
 
 -- Плавающий статус (для телефона)
 local statusLabel = Instance.new("TextLabel")
@@ -754,16 +833,111 @@ local function getTileColor(tileObj)
     return tileObj.TextColor3
 end
 
--- ── 5. ЗАПОМИНАНИЕ СЛОВ, WHITELIST / BLACKLIST И АВТО-СБРОС ──
-local function handleServerRejection(isAlreadyUsed)
+-- ── 5. АВТО-ПОСАДКА НА СТУЛ (АВТО-ФАРМ) ──
+local function findBestFreeSeat()
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+
+    local seats = {}
+    local occupiedPositions = {}
+
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("Seat") and not obj.Disabled then
+            if obj.Occupant ~= nil then
+                table.insert(occupiedPositions, obj.Position)
+            else
+                table.insert(seats, obj)
+            end
+        end
+    end
+
+    if #seats == 0 then return nil end
+
+    -- Приоритет: свободный стул рядом с уже сидящим игроком (быстрый старт катки)
+    local bestWithOpp = nil
+    local bestWithOppDist = math.huge
+    local bestAny = nil
+    local bestAnyDist = math.huge
+
+    for _, seat in ipairs(seats) do
+        local dMe = (seat.Position - hrp.Position).Magnitude
+        if dMe < bestAnyDist then
+            bestAnyDist = dMe
+            bestAny = seat
+        end
+
+        for _, oppPos in ipairs(occupiedPositions) do
+            if (seat.Position - oppPos).Magnitude <= 14 then
+                if dMe < bestWithOppDist then
+                    bestWithOppDist = dMe
+                    bestWithOpp = seat
+                end
+                break
+            end
+        end
+    end
+
+    return bestWithOpp or bestAny
+end
+
+local function trySitOnSeat(seat)
+    if not seat or seat.Occupant ~= nil then return false end
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return false end
+
+    pcall(function()
+        hrp.CFrame = seat.CFrame * CFrame.new(0, 1.5, 0)
+        hrp.AssemblyLinearVelocity = Vector3.zero
+    end)
+
+    -- Если у стула есть ProximityPrompt — активируем его
+    pcall(function()
+        if typeof(fireproximityprompt) == "function" then
+            local pp = seat:FindFirstChildOfClass("ProximityPrompt")
+                or (seat.Parent and seat.Parent:FindFirstChildOfClass("ProximityPrompt"))
+            if pp and pp.Enabled then
+                fireproximityprompt(pp)
+            end
+        end
+    end)
+
+    return true
+end
+
+task.spawn(function()
+    while _G.WordBotToken == myToken do
+        task.wait(1.0)
+        if farmMode and not _G.WordBotGlobalTyping and not isSitting() then
+            if tick() - lastStandTime >= 2.5 then
+                local seat = findBestFreeSeat()
+                if seat then
+                    showStatus("Фарм: сажусь на стул...")
+                    trySitOnSeat(seat)
+                    task.wait(1.5)
+                    if isSitting() then
+                        showStatus("Фарм: жду соперника 🪑")
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- ── 6. ЗАПОМИНАНИЕ СЛОВ, WHITELIST / BLACKLIST И АВТО-СБРОС ──
+local function handleServerRejection(isAlreadyUsed, isTimeout)
     if submitState == "CHECKING" then
         submitState = "REJECTED"
     end
     if lastWord then
         history[lastWord] = true
-        if not isAlreadyUsed then
+        if not isAlreadyUsed and not isTimeout then
             addToBlacklist(lastWord)
             showStatus("В ЧС навсегда: " .. lastWord, true)
+        elseif isTimeout then
+            showStatus("Таймаут ответа, пробую другое...", true)
         end
     end
 end
@@ -776,7 +950,7 @@ local function handleServerAccepted()
     end
 end
 
-local function rememberWord(rawText)
+local function rememberWord(rawText, allowWhitelist)
     if not rawText or rawText == "" then return end
     local clean = rawText:gsub("^%s+", ""):gsub("%s+$", "")
     local lowCheck = toLowerCyr(clean)
@@ -794,31 +968,33 @@ local function rememberWord(rawText)
 
     for _, trig in ipairs(USED_TRIGGERS) do
         if lowCheck:find(trig, 1, true) then
-            handleServerRejection(true)
+            handleServerRejection(true, false)
             return
         end
     end
 
     for _, trig in ipairs(REJECT_TRIGGERS) do
         if lowCheck:find(trig, 1, true) then
-            handleServerRejection(false)
+            handleServerRejection(false, false)
             return
         end
     end
 
-    local up = toUpperCyr(clean)
-    if up and not UI_IGNORE[up] and cyrLen(up) >= 3 then
-        history[up] = true
-        addToWhitelist(up)
+    if allowWhitelist then
+        local up = toUpperCyr(clean)
+        if up and not UI_IGNORE[up] and cyrLen(up) >= 3 then
+            history[up] = true
+            addToWhitelist(up)
+        end
     end
 end
 
 local function hookTextLabel(obj)
     if not obj:IsA("TextLabel") then return end
-    rememberWord(obj.Text)
+    rememberWord(obj.Text, false)
     addConn(obj:GetPropertyChangedSignal("Text"):Connect(function()
         if _G.WordBotToken ~= myToken then return end
-        rememberWord(obj.Text)
+        rememberWord(obj.Text, false)
     end))
 end
 
@@ -846,7 +1022,7 @@ pcall(function()
         addConn(TextChatService.MessageReceived:Connect(function(msg)
             if _G.WordBotToken ~= myToken then return end
             if msg and msg.Text then
-                rememberWord(msg.Text)
+                rememberWord(msg.Text, false)
             end
         end))
     end
@@ -895,16 +1071,17 @@ task.spawn(function()
                 missingTicks = 0
                 oppLongWord = nil
                 submitState = "IDLE"
+                lastStandTime = tick()
                 restoreMobileControls()
                 if countHistory() > 0 then
-                    resetHistory("Авто-сброс (встал со стула)!")
+                    resetHistory("Авто-сброс (конец катки)!")
                 end
             end
         end
     end
 end)
 
--- ── 6. ИДЕАЛЬНЫЙ ПОДБОР СЛОВА (без повторов, с приоритетом чистых баз) ──
+-- ── 7. ИДЕАЛЬНЫЙ ПОДБОР СЛОВА (без повторов, с приоритетом чистых существительных) ──
 local function pickWord(prefix, isRetry)
     local firstLetter = prefix:sub(1, 2)
     local pool = DICT[firstLetter]
@@ -935,7 +1112,6 @@ local function pickWord(prefix, isRetry)
         end
     end
 
-    -- Строгий приоритет без сброса истории уже сыгранных слов
     local candidates
     if profaneMode and hardMode and #profA_unused > 0 then
         candidates = profA_unused
@@ -950,26 +1126,30 @@ local function pickWord(prefix, isRetry)
     end
 
     if hardMode then
-        -- Сложный: сначала проверенные/чистые существительные (prio <= 2) по убыванию длины, потом 100k (prio 3)
+        -- Сложный: проверенные/существительные (prio <= 2) по убыванию длины, затем 100k
         table.sort(candidates, function(a, b)
             local pa, pb = WORD_PRIO[a] or 2, WORD_PRIO[b] or 2
-            local ca, cb = (pa <= 2) and 1 or 2, (pb <= 2) and 1 or 2
+            local ca, cb = (pa <= 2) and 1 or (pa == 3 and 2 or 3), (pb <= 2) and 1 or (pb == 3 and 2 or 3)
             if ca ~= cb then return ca < cb end
             if #a ~= #b then return #a > #b end
             return pa < pb
         end)
     elseif isRetry then
-        -- При повторе: максимально надёжные (Whitelist -> RAW/Имена/Города -> Существительные -> 100k)
+        -- При повторе: максимально надёжные (Whitelist -> RAW -> Существительные -> чистые 100k -> прочие)
         table.sort(candidates, function(a, b)
             local pa, pb = WORD_PRIO[a] or 2, WORD_PRIO[b] or 2
             if pa ~= pb then return pa < pb end
             return #a > #b
         end)
     else
-        -- Обычный: сначала Whitelist и чистые популярные слова
+        -- Обычный: сначала Whitelist и чистые существительные средней длины (5-9 букв)
         table.sort(candidates, function(a, b)
             local pa, pb = WORD_PRIO[a] or 2, WORD_PRIO[b] or 2
             if pa ~= pb then return pa < pb end
+            local la, lb = cyrLen(a), cyrLen(b)
+            local sa = math.abs(la - 6)
+            local sb = math.abs(lb - 6)
+            if sa ~= sb then return sa < sb end
             return #a < #b
         end)
     end
@@ -980,7 +1160,7 @@ local function pickWord(prefix, isRetry)
     return chosen
 end
 
--- ── 7. АВТООТВЕТ (0% ОШИБОК) + МОНИТОР ОТВЕТА СЕРВЕРА ──
+-- ── 8. АВТООТВЕТ + МОНИТОР ОТВЕТА СЕРВЕРА ──
 local function isStuckOnLastWord(rowText)
     if not lastPrefix or not rowText or (tick() - lastAttemptTime >= 20) then
         return false
@@ -1025,7 +1205,7 @@ local function startServerCheckMonitor(snapshotTiles, expectedWord)
 
             if curTiles and #curTiles > 0 then
                 if initFirstX and math.abs(curTiles[1].x - initFirstX) >= 3 and curWord == expectedWord then
-                    handleServerRejection(false)
+                    handleServerRejection(false, false)
                     return
                 end
 
@@ -1033,7 +1213,7 @@ local function startServerCheckMonitor(snapshotTiles, expectedWord)
                     local c = getTileColor(t.obj)
                     local ic = initColors[idx] or Color3.new(0, 0, 0)
                     if c.R > 0.65 and c.R > c.G * 1.4 and c.R > c.B * 1.4 and (c.R - ic.R) > 0.12 then
-                        handleServerRejection(false)
+                        handleServerRejection(false, false)
                         return
                     end
                     if c.G > 0.60 and c.G > c.R * 1.3 and c.G > c.B * 1.3 and (c.G - ic.G) > 0.12 then
@@ -1043,8 +1223,8 @@ local function startServerCheckMonitor(snapshotTiles, expectedWord)
                 end
             end
 
-            if elapsed >= 1.8 then
-                handleServerRejection(false)
+            if elapsed >= 2.2 then
+                handleServerRejection(false, true)
                 return
             end
         end
@@ -1175,7 +1355,7 @@ local function doAutoAnswer()
     end
 end
 
--- ── 8. ФОНОВЫЙ АВТО-ХОД ──
+-- ── 9. ФОНОВЫЙ АВТО-ХОД ──
 task.spawn(function()
     while _G.WordBotToken == myToken do
         task.wait(0.20)
@@ -1204,7 +1384,7 @@ task.spawn(function()
     end
 end)
 
--- ── 9. ТАП С ПОРОГОМ СМЕЩЕНИЯ ──
+-- ── 10. ТАП С ПОРОГОМ СМЕЩЕНИЯ ──
 local function attachTap(btn, callback)
     local pressPos = nil
     addConn(btn.InputBegan:Connect(function(input)
@@ -1244,8 +1424,17 @@ attachTap(profaneTab, function()
     updateProfaneVisual()
     showStatus(profaneMode and "РЕЖИМ МАТОВ: ВКЛЮЧЁН 🤬" or "Режим матов выключен")
 end)
+attachTap(farmTab, function()
+    farmMode = not farmMode
+    if farmMode and not autoMode then
+        autoMode = true
+        updateAutoVisual()
+    end
+    updateFarmVisual()
+    showStatus(farmMode and "АВТО-ФАРМ: ВКЛЮЧЁН 🪑" or "Авто-фарм выключен")
+end)
 
--- ── 10. ХОТКЕИ (только ПК) ──
+-- ── 11. ХОТКЕИ (только ПК) ──
 addConn(UIS.InputBegan:Connect(function(input)
     if _G.WordBotToken ~= myToken then return end
     if isMobile then return end
@@ -1257,4 +1446,4 @@ addConn(UIS.InputBegan:Connect(function(input)
     end
 end))
 
-print("[WordGameBot v35.1] Запущен! Режим: " .. (isMobile and "ТЕЛЕФОН" or "ПК"))
+print("[WordGameBot v36] Запущен! Режим: " .. (isMobile and "ТЕЛЕФОН" or "ПК"))
